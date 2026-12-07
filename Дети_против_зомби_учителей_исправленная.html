@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дети против зомби-учителей</title>
+<style>
+  :root { --ink:#263238; --gold:#ffd34f; --green:#78c850; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; overflow:hidden; color:var(--ink);
+    font-family: "Trebuchet MS", Arial, sans-serif;
+    background:#182b23;
+  }
+  #game {
+    position:relative; width:100vw; height:100vh; min-height:560px;
+    overflow:hidden; background:#79b94e;
+    user-select:none;
+  }
+  #map {
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:cover; object-position:center;
+  }
+  #tint {
+    position:absolute; inset:0;
+    background:linear-gradient(90deg,rgba(12,40,15,.04),transparent 70%,rgba(20,20,20,.07));
+    pointer-events:none;
+  }
+  #topbar {
+    position:absolute; z-index:20; left:16px; right:16px; top:12px;
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    pointer-events:none;
+  }
+  .panel {
+    background:linear-gradient(#fff9dc,#ffe99a);
+    border:3px solid #8b5b27; border-radius:16px;
+    box-shadow:0 4px 0 #5c3b20, 0 7px 15px #0004;
+    padding:8px 14px; font-weight:900;
+  }
+  #brand { font-size:clamp(15px,2vw,24px); text-shadow:1px 2px #fff; }
+  #stats { display:flex; gap:9px; font-size:clamp(14px,1.7vw,20px); }
+  #coinCount { color:#8a5a00; }
+  #health { color:#a52b26; }
+  #board {
+    position:absolute; z-index:6; left:5.5%; right:27%; top:16%; bottom:7%;
+    display:grid; grid-template-rows:repeat(5,1fr); pointer-events:auto;
+  }
+  .lane {
+    position:relative; border-bottom:2px dashed rgba(255,255,255,.25);
+    background:rgba(255,255,255,.10); cursor:crosshair; pointer-events:auto;
+    transition:background .18s, box-shadow .18s;
+  }
+  .lane:hover { background:rgba(255,246,160,.28); box-shadow:inset 0 0 0 3px rgba(255,245,170,.55); }
+  .lane:last-child { border-bottom:0; }
+  #units, #enemies, #shots, #drops {
+    position:absolute; inset:0; z-index:8; pointer-events:none;
+  }
+  .unit, .zombie, .shot, .coin {
+    position:absolute; transform:translate(-50%,-50%);
+  }
+  .unit {
+    animation: plantPop .24s cubic-bezier(.2,1.5,.4,1) both;
+    width:clamp(48px,6vw,76px); height:clamp(48px,6vw,76px);
+    display:grid; place-items:center; border-radius:18px;
+    border:3px solid #6c4b22; background:radial-gradient(#fff7c8,#e9b74e);
+    box-shadow:0 4px 0 #70451e,0 5px 9px #0004;
+    font-size:clamp(27px,3vw,39px);
+    pointer-events:auto; cursor:help;
+  }
+  .unit small {
+    position:absolute; bottom:-13px; left:50%; transform:translateX(-50%);
+    white-space:nowrap; font-size:10px; font-weight:900;
+    background:#fff2bd; border:1px solid #815a2b; border-radius:6px; padding:1px 4px;
+  }
+  .zombie {
+    animation: zombieWalk .55s ease-in-out infinite alternate;
+    width:clamp(70px,8vw,108px); height:clamp(82px,10vw,128px);
+    display:grid; place-items:center; pointer-events:none;
+    filter:drop-shadow(2px 4px 2px #0005);
+  }
+  .zombie img { width:100%; height:100%; object-fit:contain; transform:scaleX(-1); }
+  .zombie .fallback { font-size:clamp(42px,5vw,65px); }
+  .zombie .hp {
+    position:absolute; top:-8px; left:10%; width:80%; height:7px;
+    background:#552b22; border:1px solid #fff; border-radius:6px; overflow:hidden;
+  }
+  .zombie .hp i { display:block; height:100%; background:#6bd64c; width:100%; }
+  .shot {
+    animation: shotPulse .22s ease-in-out infinite alternate;
+    width:18px;height:18px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff,#ffdc55 40%,#e47b20 75%);
+    border:2px solid #9d4e1a; box-shadow:0 0 9px #fff8;
+  }
+  .coin {
+    width:29px;height:29px;border-radius:50%;display:grid;place-items:center;
+    background:radial-gradient(circle at 35% 25%,#fff5a4,#ffc928 55%,#d17b00);
+    border:2px solid #a86b00; box-shadow:0 2px 5px #0005;
+    font-size:17px; pointer-events:auto; cursor:pointer; z-index:15;
+    animation:bob .65s infinite alternate;
+  }
+  @keyframes bob { to { margin-top:-7px; } }
+  @keyframes plantPop { from { transform:translate(-50%,-50%) scale(.25) rotate(-18deg); } to { transform:translate(-50%,-50%) scale(1) rotate(0); } }
+  @keyframes zombieWalk { from { margin-top:-2px; } to { margin-top:3px; } }
+  @keyframes shotPulse { to { filter:brightness(1.7); transform:translate(-50%,-50%) scale(1.18); } }
+  @keyframes blast { 0% { transform:translate(-50%,-50%) scale(.15); opacity:1; } 70% { opacity:.9; } 100% { transform:translate(-50%,-50%) scale(1.8); opacity:0; } }
+  @keyframes hitFlash { 0%,100% { filter:drop-shadow(2px 4px 2px #0005); } 50% { filter:brightness(2) drop-shadow(0 0 12px #fff); } }
+  .blastFx { position:absolute; z-index:14; transform:translate(-50%,-50%); font-size:62px; pointer-events:none; animation:blast .55s ease-out forwards; }
+  .stunned { animation:hitFlash .35s ease-in-out 2 !important; }
+  .slowMark { position:absolute; left:50%; top:-14px; transform:translateX(-50%); font-size:18px; }
+  #game.running .lane { animation:laneGlow 2.4s ease-in-out infinite alternate; }
+  @keyframes laneGlow { from { background:rgba(255,255,255,.07); } to { background:rgba(255,255,255,.16); } }
+  #fence {
+    position:absolute; z-index:7; left:0; top:13%; bottom:5%; width:4.4%;
+    border-right:8px solid #30363a; pointer-events:none;
+  }
+  #fence:after {
+    content:""; position:absolute; right:-8px; top:0; bottom:0; width:8px;
+    background:repeating-linear-gradient(0deg,#30363a 0 12px,#596268 12px 16px);
+  }
+  #fenceLabel {
+    position:absolute; z-index:9; left:4px; top:50%; transform:translateY(-50%);
+    writing-mode:vertical-rl; font-weight:1000; letter-spacing:2px;
+    color:white; text-shadow:1px 2px 3px #000; font-size:12px;
+  }
+  #toolbar {
+    position:absolute; z-index:25; left:50%; bottom:12px; transform:translateX(-50%);
+    display:flex; gap:8px; padding:8px; max-width:96vw;
+    background:rgba(38,57,35,.94); border:3px solid #e5bd56;
+    border-radius:18px; box-shadow:0 5px 0 #172619,0 8px 18px #0005;
+  }
+  .card {
+    position:relative; width:clamp(75px,10vw,112px); min-height:78px;
+    border:3px solid #8a6528; border-radius:12px;
+    background:linear-gradient(#fff8d4,#f3c95d); color:#392b18;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    cursor:pointer; padding:4px; font-weight:900; transition:.12s;
+  }
+  .card:hover { transform:translateY(-4px); }
+  .card.selected { outline:4px solid #fff; transform:translateY(-7px); background:linear-gradient(#fff,#ffe18a); }
+  .card:disabled { filter:grayscale(.8); opacity:.55; cursor:not-allowed; transform:none; }
+  .card .emoji { font-size:clamp(24px,3vw,34px); line-height:1.1; }
+  .card .name { font-size:clamp(9px,1vw,12px); text-align:center; line-height:1.1; min-height:23px; }
+  .card .cost { position:absolute; top:3px; right:5px; font-size:11px; color:#8c5700; }
+  #hint {
+    position:absolute; z-index:25; left:50%; bottom:108px; transform:translateX(-50%);
+    max-width:90vw; text-align:center; padding:7px 13px;
+    background:#fff8d9; border:2px solid #91652b; border-radius:12px;
+    font-weight:800; font-size:13px; box-shadow:0 3px 0 #65451f;
+  }
+  #overlay {
+    position:absolute; z-index:50; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(13,35,23,.72); padding:20px;
+  }
+  #dialog {
+    width:min(520px,94vw); text-align:center; padding:25px;
+    background:linear-gradient(#fff7d4,#f5d477); border:5px solid #815324;
+    border-radius:24px; box-shadow:0 9px 0 #442b18,0 18px 40px #0008;
+  }
+  #dialog h1 { margin:0 0 8px; font-size:clamp(25px,5vw,40px); color:#35652b; text-shadow:2px 2px #fff; }
+  #dialog p { line-height:1.45; font-weight:700; }
+  .mainBtn {
+    border:3px solid #5d421c; border-radius:13px; padding:12px 25px;
+    background:linear-gradient(#9be65b,#55ad35); color:#17340f;
+    font-size:18px; font-weight:1000; cursor:pointer; box-shadow:0 4px 0 #3d7429;
+  }
+  #toast {
+    position:absolute; z-index:40; top:78px; left:50%; transform:translateX(-50%);
+    background:#fff5c7; border:2px solid #986b29; border-radius:12px;
+    padding:8px 14px; font-weight:900; opacity:0; transition:opacity .2s; pointer-events:none;
+  }
+  #toast.show { opacity:1; }
+  @media(max-width:650px) {
+    #board { left:7%; right:22%; top:18%; bottom:17%; }
+    #toolbar { gap:4px; padding:5px; bottom:5px; }
+    .card { width:19vw; min-height:70px; }
+    #hint { bottom:91px; font-size:11px; }
+    #brand { display:none; }
+    #topbar { justify-content:center; }
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <img id="map" src="wide_colorful_clean_stylized_illustrative_game.png" alt="">
+  <div id="tint"></div>
+  <div id="fence"><div id="fenceLabel">ЗАБОР</div></div>
+  <div id="topbar">
+    <div class="panel" id="brand">🧟 ДЕТИ ПРОТИВ ЗОМБИ-УЧИТЕЛЕЙ</div>
+    <div id="stats">
+      <div class="panel" id="coinCount">🪙 150</div>
+      <div class="panel" id="health">🏫 Защита: 5</div>
+      <div class="panel" id="wave">Волна: 1</div>
+    </div>
+  </div>
+  <div id="board">
+    <div class="lane"></div><div class="lane"></div><div class="lane"></div><div class="lane"></div><div class="lane"></div>
+  </div>
+  <div id="units"></div><div id="enemies"></div><div id="shots"></div><div id="drops"></div>
+  <div id="hint">Выбери средство защиты, затем нажми на дорожку игрового поля.</div>
+  <div id="toolbar">
+    <button class="card selected" data-type="notebook"><span class="cost">💰 50</span><span class="emoji">📓</span><span class="name">Тетради · взрыв</span></button>
+    <button class="card" data-type="homework"><span class="cost">💰 75</span><span class="emoji">📄</span><span class="name">ДЗ · заморозка</span></button>
+    <button class="card" data-type="shoe"><span class="cost">💰 100</span><span class="emoji">👟</span><span class="name">Обувь · отталкивает</span></button>
+    <button class="card" data-type="exam"><span class="cost">💰 125</span><span class="emoji">0️⃣</span><span class="name">ЕГЭ · уничтожает</span></button>
+  </div>
+  <div id="toast"></div>
+  <div id="overlay">
+    <div id="dialog">
+      <h1>Дети против зомби!</h1>
+      <p>Зомби-учителя выходят из школы и пытаются прорваться к забору.<br>
+      Расставляй защиту, собирай монетки и не дай им пройти!</p>
+      <p>📓 Тетради · 📄 ДЗ · 👟 Обувь · 0️⃣ ЕГЭ на 0</p>
+      <button class="mainBtn" id="startBtn">НАЧАТЬ ИГРУ</button>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const game = document.getElementById('game');
+  const board = document.getElementById('board');
+  const unitsLayer = document.getElementById('units');
+  const enemiesLayer = document.getElementById('enemies');
+  const shotsLayer = document.getElementById('shots');
+  const dropsLayer = document.getElementById('drops');
+  const coinEl = document.getElementById('coinCount');
+  const healthEl = document.getElementById('health');
+  const waveEl = document.getElementById('wave');
+  const hint = document.getElementById('hint');
+  const overlay = document.getElementById('overlay');
+  const toastEl = document.getElementById('toast');
+
+  const TYPES = {
+    notebook:{cost:50, damage:999, cooldown:2600, speed:5.6, icon:'📓', label:'Тетради · взрыв', effect:'blast'},
+    homework:{cost:75, damage:8, cooldown:1900, speed:4.4, icon:'📄', label:'ДЗ · стоп', effect:'freeze'},
+    shoe:{cost:100, damage:12, cooldown:2300, speed:6.8, icon:'👟', label:'Обувь · толчок', effect:'push'},
+    exam:{cost:125, damage:9999, cooldown:4200, speed:3.8, icon:'0️⃣', label:'ЕГЭ на 0', effect:'instant'}
+  };
+  let coins=150, lives=5, selected='notebook', units=[], zombies=[], shots=[], drops=[];
+  let running=false, last=0, spawnTimer=0, coinTimer=0, elapsed=0, wave=1, id=0;
+  const zombieImgName='Зомби-офисмен в шаге.png';
+  const mapImg=document.getElementById('map');
+  mapImg.onerror=()=>{ mapImg.style.background='linear-gradient(#9bd6f4 0 28%,#9acb55 28% 100%)'; };
+
+  function toast(msg) {
+    toastEl.textContent=msg; toastEl.classList.add('show');
+    clearTimeout(toast._t); toast._t=setTimeout(()=>toastEl.classList.remove('show'),1500);
+  }
+  function updateStats() {
+    coinEl.textContent='🪙 '+coins;
+    healthEl.textContent='🏫 Защита: '+lives;
+    waveEl.textContent='Волна: '+wave;
+    document.querySelectorAll('.card').forEach(b=>{
+      const cost=TYPES[b.dataset.type].cost;
+      b.disabled=coins<cost;
+      b.classList.toggle('selected',b.dataset.type===selected);
+    });
+  }
+  function boardRect(){ return board.getBoundingClientRect(); }
+  function laneY(lane) {
+    const r=boardRect(); return r.top-game.getBoundingClientRect().top+(lane+.5)*r.height/5;
+  }
+  function laneFromY(y) {
+    const r=boardRect(), rel=y-r.top;
+    return Math.max(0,Math.min(4,Math.floor(rel/(r.height/5))));
+  }
+  function makeUnit(lane,type,x) {
+    const cfg=TYPES[type], el=document.createElement('div');
+    el.className='unit'; el.innerHTML=cfg.icon+'<small>'+cfg.label+'</small>';
+    el.title=cfg.label; unitsLayer.appendChild(el);
+    const u={id:++id,lane,type,x,y:laneY(lane),lastShot:0,el};
+    units.push(u); position(u); updateStats();
+  }
+  function position(obj) {
+    obj.el.style.left=obj.x+'px'; obj.el.style.top=obj.y+'px';
+  }
+  function addZombie() {
+    const lane=Math.floor(Math.random()*5), el=document.createElement('div');
+    el.className='zombie';
+    const img=document.createElement('img'); img.src=zombieImgName; img.alt='';
+    img.onerror=()=>{ img.remove(); const f=document.createElement('span'); f.className='fallback'; f.textContent='🧟‍♂️'; el.appendChild(f); };
+    const hp=document.createElement('div'); hp.className='hp'; hp.innerHTML='<i></i>';
+    el.append(img,hp); enemiesLayer.appendChild(el);
+    const z={id:++id,lane,x:game.clientWidth- Math.max(95,game.clientWidth*.12),
+      y:laneY(lane),hp:100+wave*12,maxHp:100+wave*12,speed:18+wave*1.6,el,hpBar:hp.firstChild,stun:0,push:0};
+    zombies.push(z); position(z);
+  }
+  function fire(u) {
+    const cfg=TYPES[u.type], el=document.createElement('div');
+    el.className='shot'; el.textContent=cfg.icon;
+    el.style.width='auto'; el.style.height='auto'; el.style.background='transparent';
+    el.style.border='0'; el.style.boxShadow='none'; el.style.fontSize=u.type==='exam'?'27px':'25px';
+    shotsLayer.appendChild(el);
+    shots.push({lane:u.lane,x:u.x+25,y:u.y,damage:cfg.damage,speed:cfg.speed,el,type:u.type});
+  }
+  function dropCoin(x,y,value=25) {
+    const el=document.createElement('div'); el.className='coin'; el.textContent='🪙';
+    dropsLayer.appendChild(el);
+    const d={x,y,value,el,life:9}; drops.push(d);
+    el.style.left=x+'px'; el.style.top=y+'px';
+    el.addEventListener('click',()=>collect(d));
+  }
+  function collect(d) {
+    if(!drops.includes(d)) return;
+    coins+=d.value; d.el.remove(); drops=drops.filter(x=>x!==d);
+    updateStats(); toast('+'+d.value+' монет!');
+  }
+  function effectBurst(x,y,emoji='💥') {
+    const fx=document.createElement('div'); fx.className='blastFx'; fx.textContent=emoji;
+    fx.style.left=x+'px'; fx.style.top=y+'px'; shotsLayer.appendChild(fx);
+    setTimeout(()=>fx.remove(),600);
+  }
+  function damageZombie(z, shot) {
+    const cfg=TYPES[shot.type];
+    if(shot.type==='notebook') {
+      effectBurst(z.x,z.y,'💥');
+      // Notebook detonates and damages every zombie close to the impact.
+      zombies.slice().filter(other=>other.lane===z.lane && Math.abs(other.x-z.x)<125)
+        .forEach(other=>{other.hp-=999; if(other.hp<=0) removeZombie(other);});
+      return;
+    }
+    if(shot.type==='homework') {
+      z.hp-=shot.damage; z.stun=2.7; z.el.classList.add('stunned');
+      if(!z.slowIcon){ const mark=document.createElement('span'); mark.className='slowMark'; mark.textContent='📚'; z.el.appendChild(mark); z.slowIcon=mark; }
+    } else if(shot.type==='shoe') {
+      z.hp-=shot.damage;
+      // One-time knockback per shoe hit: pushes the teacher back toward the school.
+      z.x=Math.min(game.clientWidth-110,z.x+145); z.el.animate([{transform:'translate(-50%,-50%) rotate(-12deg)'},{transform:'translate(-50%,-50%) rotate(0)'}],{duration:280});
+      effectBurst(z.x,z.y,'💨');
+    } else if(shot.type==='exam') {
+      effectBurst(z.x,z.y,'💯'); z.hp=0;
+    }
+    z.hpBar.style.width=Math.max(0,z.hp/z.maxHp*100)+'%';
+    if(z.hp<=0) removeZombie(z);
+  }
+  function removeZombie(z) {
+    dropCoin(z.x,z.y,25+Math.floor(Math.random()*26));
+    effectBurst(z.x,z.y,'✨');
+    z.el.remove(); zombies=zombies.filter(x=>x!==z);
+  }
+  function loseLife(z) {
+    z.el.remove(); zombies=zombies.filter(x=>x!==z); lives--;
+    updateStats(); toast('Зомби прорвался к забору!');
+    if(lives<=0) endGame(false);
+  }
+  function endGame(win) {
+    running=false; game.classList.remove('running'); overlay.style.display='flex';
+    document.querySelector('#dialog h1').textContent=win?'ПОБЕДА!':'ЗОМБИ ПРОРВАЛИСЬ!';
+    document.querySelector('#dialog p').innerHTML=win?
+      'Ты отбил все волны! Школа спасена. 🏆':
+      'Защита школы закончилась. Попробуй расставить защиту по всем дорожкам.';
+    document.getElementById('startBtn').textContent='ИГРАТЬ ЕЩЁ';
+  }
+  function reset() {
+    [...units,...zombies,...shots,...drops].forEach(o=>o.el.remove());
+    units=[]; zombies=[]; shots=[]; drops=[]; game.classList.remove('running');
+    coins=150; lives=5; wave=1; elapsed=0; spawnTimer=0; coinTimer=0; last=0;
+    selected='notebook'; updateStats();
+  }
+  function tick(t) {
+    if(!running) return;
+    const dt=Math.min((t-last)/1000||0,.05); last=t; elapsed+=dt;
+    spawnTimer+=dt; coinTimer+=dt;
+    if(spawnTimer>Math.max(1.8,5.5-wave*.25)) { spawnTimer=0; addZombie(); }
+    if(coinTimer>8) { coinTimer=0; dropCoin(game.clientWidth*.12, laneY(Math.floor(Math.random()*5)),25); }
+    wave=1+Math.floor(elapsed/30); updateStats();
+
+    units.forEach(u=>{
+      u.y=laneY(u.lane); position(u);
+      const target=zombies.some(z=>z.lane===u.lane && z.x>u.x);
+      if(target && t-u.lastShot>TYPES[u.type].cooldown) { fire(u); u.lastShot=t; }
+    });
+    shots.forEach(s=>{
+      s.x+=s.speed*60*dt; s.el.style.left=s.x+'px'; s.el.style.top=s.y+'px';
+      const hit=zombies.find(z=>z.lane===s.lane && Math.abs(z.x-s.x)<34);
+      if(hit) {
+        damageZombie(hit,s);
+        s.remove=true;
+      }
+      if(s.x>game.clientWidth+30) s.remove=true;
+    });
+    shots=shots.filter(s=>{if(s.remove){s.el.remove();return false;}return true;});
+    zombies.forEach(z=>{
+      z.y=laneY(z.lane);
+      if(z.stun>0) { z.stun-=dt; }
+      else { z.x-=z.speed*dt; if(z.slowIcon && z.stun<=0){z.slowIcon.remove();z.slowIcon=null;} }
+      position(z);
+      if(z.x<game.clientWidth*.045) loseLife(z);
+    });
+    drops.forEach(d=>{d.life-=dt;if(d.life<=0){d.el.remove();d.remove=true;}});
+    drops=drops.filter(d=>!d.remove);
+    if(elapsed>150) endGame(true);
+    requestAnimationFrame(tick);
+  }
+  document.querySelectorAll('.card').forEach(b=>{
+    b.addEventListener('click',()=>{
+      selected=b.dataset.type; updateStats();
+      hint.textContent='Выбрано: '+TYPES[selected].label+'. Нажми на нужную дорожку поля.';
+    });
+  });
+  board.addEventListener('click',e=>{
+    if(!running) return;
+    const laneEl=e.target.closest('.lane');
+    if(!laneEl) return;
+    const lane=[...board.children].indexOf(laneEl);
+    if(lane<0 || lane>4) return;
+    const cost=TYPES[selected].cost;
+    if(coins<cost){toast('Не хватает монет!');return;}
+    const rect=boardRect(), gameRect=game.getBoundingClientRect();
+    const x=rect.left-gameRect.left+Math.min(rect.width*.17,130);
+    if(units.some(u=>u.lane===lane && Math.abs(u.x-x)<50)){toast('На этой позиции уже есть защита');return;}
+    coins-=cost; makeUnit(lane,selected,x); updateStats();
+    hint.textContent='Защита установлена! Собирай монетки с поля.';
+  });
+  document.getElementById('startBtn').addEventListener('click',()=>{
+    reset(); overlay.style.display='none'; running=true; game.classList.add('running'); last=performance.now();
+    requestAnimationFrame(tick);
+  });
+  updateStats();
+})();
+</script>
+</body>
+</html>
